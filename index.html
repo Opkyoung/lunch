@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>초고속 점심 메뉴 룰렛</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        /* 룰렛 컨테이너 */
+        .roulette-container {
+            position: relative;
+            width: 500px;
+            height: 500px;
+            margin-bottom: 30px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            transition: transform 3s cubic-bezier(0.25, 0.1, 0.25, 1); /* 시간 3초로 단축 */
+            border-radius: 50%;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .arrow {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 20px solid transparent;
+            border-right: 20px solid transparent;
+            border-top: 40px solid #FF5722;
+            z-index: 10;
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
+        }
+
+        .spin-btn {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: transform 0.2s, background-color 0.2s;
+        }
+
+        .spin-btn:hover {
+            background-color: #45a049;
+            transform: scale(1.05);
+        }
+
+        .spin-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.6);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background-color: white;
+            width: 750px;
+            height: 750px;
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.3);
+            position: relative;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .modal-title {
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .result-text {
+            color: #E91E63;
+            font-weight: bold;
+        }
+
+        /* 이모지 아이콘 스타일 */
+        .food-icon {
+            font-size: 200px; /* 아이콘 크기 */
+            line-height: 1;
+            margin: 30px 0;
+            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.2));
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .retry-btn {
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.2rem;
+            border-radius: 30px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+
+        .retry-btn:hover {
+            background-color: #1976D2;
+        }
+
+        @media (max-width: 800px) {
+            .roulette-container {
+                width: 90vw;
+                height: 90vw;
+            }
+            .modal-content {
+                width: 90vw;
+                height: auto;
+                min-height: 60vh;
+            }
+            .food-icon {
+                font-size: 120px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="roulette-container">
+        <div class="arrow"></div>
+        <canvas id="rouletteCanvas" width="1000" height="1000"></canvas>
+    </div>
+
+    <button class="spin-btn" id="spinBtn" onclick="spinRoulette()">식사메뉴 고르기</button>
+
+    <div class="modal-overlay" id="modal">
+        <div class="modal-content">
+            <h2 class="modal-title">오늘의 메뉴는<br><span class="result-text" id="resultName"></span>!</h2>
+            
+            <div class="food-icon" id="resultIcon"></div>
+            
+            <button class="retry-btn" onclick="resetRoulette()">룰렛 다시 돌리기</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('rouletteCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const modal = document.getElementById('modal');
+        const resultName = document.getElementById('resultName');
+        const resultIcon = document.getElementById('resultIcon');
+
+        // 메뉴와 이모지 매핑
+        const menuData = [
+            { name: "김치찌개", emoji: "🥘" },
+            { name: "부대찌개", emoji: "🥓" },
+            { name: "파스타", emoji: "🍝" },
+            { name: "육개장", emoji: "🍲" },
+            { name: "마라탕", emoji: "🔥" },
+            { name: "고기국수", emoji: "🍜" },
+            { name: "중국집", emoji: "🥢" },
+            { name: "순댓국", emoji: "🥘" },
+            { name: "남도식당", emoji: "🍚" },
+            { name: "1층 백반집", emoji: "🍱" },
+            { name: "닭갈비", emoji: "🍗" },
+            { name: "굶기", emoji: "🙅‍♂️" },
+            { name: "분식집", emoji: "🍢" },
+            { name: "샐러디", emoji: "🥗" },
+            { name: "쌀국수", emoji: "🍜" },
+            { name: "미나리샤브", emoji: "🥬" },
+            { name: "동태탕&솥밥", emoji: "🐟" },
+            { name: "곰탕", emoji: "🥣" },
+            { name: "돈까스", emoji: "🍛" },
+            { name: "김가네", emoji: "🍙" }
+        ];
+
+        const colors = [];
+        const numSegments = menuData.length;
+        const anglePerSegment = (2 * Math.PI) / numSegments;
+
+        function generatePastelColors() {
+            for (let i = 0; i < numSegments; i++) {
+                const hue = Math.floor(Math.random() * 360);
+                colors.push(`hsl(${hue}, 70%, 85%)`);
+            }
+        }
+
+        function drawRoulette() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = canvas.width / 2;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            for (let i = 0; i < numSegments; i++) {
+                const startAngle = i * anglePerSegment - (Math.PI / 2);
+                const endAngle = startAngle + anglePerSegment;
+
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.fillStyle = colors[i];
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + anglePerSegment / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#333";
+                ctx.font = "bold 28px 'Noto Sans KR'";
+                ctx.fillText(menuData[i].name, radius - 30, 10);
+                ctx.restore();
+            }
+        }
+
+        let currentRotation = 0;
+        generatePastelColors();
+        drawRoulette();
+
+        function spinRoulette() {
+            spinBtn.disabled = true;
+            const randomDegree = Math.floor(Math.random() * 360);
+            const totalSpin = 360 * 5 + randomDegree; 
+            currentRotation += totalSpin;
+
+            canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+            // 회전 시간 3초 후 결과 표시
+            setTimeout(() => {
+                showResult(currentRotation);
+            }, 3000);
+        }
+
+        function showResult(finalRotation) {
+            const actualDeg = finalRotation % 360;
+            const degreePerSegmentDeg = 360 / numSegments;
+            let index = Math.floor((360 - actualDeg) / degreePerSegmentDeg) % numSegments;
+            
+            const selectedItem = menuData[index];
+            
+            resultName.textContent = selectedItem.name;
+            resultIcon.textContent = selectedItem.emoji;
+
+            modal.style.display = 'flex';
+        }
+
+        function resetRoulette() {
+            modal.style.display = 'none';
+            spinBtn.disabled = false;
+        }
+
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                resetRoulette();
+            }
+        });
+
+    </script>
+</body>
+</html>
